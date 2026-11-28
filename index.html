@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1505Keru Awards</title>
+<style>
+:root{--dark:#222228;--dark2:#2c2c33;--orange:#ff7a3d;--white:#fff;--muted:#a9a9b3}
+*{box-sizing:border-box}
+body{margin:0;background:var(--dark);color:var(--white);font:16px/1.5 "Trebuchet MS","Segoe UI",sans-serif;
+background-image:linear-gradient(135deg,var(--dark2) 25%,transparent 25%),linear-gradient(225deg,var(--dark2) 25%,transparent 25%);background-size:60px 60px}
+.wrap{max-width:760px;margin:0 auto;padding:24px 16px 80px}
+header{text-align:center;padding:32px 0 8px}
+header img{max-width:260px;width:70%;height:auto}
+h1{font:900 clamp(30px,7vw,52px)/1.05 Impact,"Arial Black",sans-serif;margin:12px 0 4px;letter-spacing:.5px}
+h1 span{color:var(--orange)}
+.sub{color:var(--muted);margin:0 0 20px}
+.zig{height:22px;margin:18px 0;background:linear-gradient(135deg,var(--orange) 25%,transparent 25%) -11px 0,linear-gradient(225deg,var(--orange) 25%,transparent 25%) -11px 0;background-size:22px 22px}
+button{font:inherit;cursor:pointer}
+.btn{background:var(--orange);color:var(--dark);border:3px solid var(--white);border-radius:12px;padding:12px 22px;font-weight:800}
+.btn:hover{background:var(--white)}
+.btn:focus-visible,.opt:focus-visible{outline:3px solid var(--white);outline-offset:3px}
+.ghost{background:none;color:var(--muted);border:0;text-decoration:underline;padding:4px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--muted);font-size:14px}
+.gate{text-align:center;padding:24px 0}
+.gate p{max-width:46ch;margin:0 auto 20px}
+.nom{background:var(--dark);border:3px solid var(--orange);border-radius:16px;padding:16px;margin:0 0 20px}
+.nom h2{margin:0 0 12px;font-size:20px}
+.opt{position:relative;display:block;width:100%;text-align:left;background:var(--dark2);color:var(--white);border:2px solid #44444d;border-radius:10px;padding:10px 12px;margin:0 0 8px;overflow:hidden}
+.opt .fill{position:absolute;inset:0 auto 0 0;background:var(--orange);opacity:.35;width:0;transition:width .5s}
+.opt .t,.opt .n{position:relative}
+.opt .n{float:right;font-weight:800}
+.opt.mine{border-color:var(--orange);border-style:solid;box-shadow:0 0 0 2px var(--orange)}
+.opt:hover{border-color:var(--white)}
+.hint{color:var(--muted);font-size:13px;margin:6px 0 0}
+.err{color:#ffb199;text-align:center}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){.fill{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <!-- Положи логотип рядом с этим файлом под именем logo.png. Если файла нет, картинка просто скроется -->
+    <img src="logo.png" alt="1505Keru" onerror="this.hidden=true">
+    <h1>1505KERU <span>AWARDS</span></h1>
+    <p class="sub">Самая серьёзная и абсолютно официальная премия.</p>
+  </header>
+  <div class="zig"></div>
+
+  <section id="gate" class="gate">
+    <p>Голосовать могут только зарегистрированные зрители. Войди через Google, чтобы увидеть номинации.</p>
+    <button class="btn" id="login">Войти через Google</button>
+    <p class="err" id="err" hidden></p>
+  </section>
+
+  <section id="app" hidden>
+    <div class="bar"><span id="who"></span><button class="ghost" id="logout">Выйти</button></div>
+    <p class="hint">Нажми на вариант, чтобы проголосовать. Голос можно поменять в любой момент.</p>
+    <div id="noms"></div>
+  </section>
+</div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,setDoc,collection,onSnapshot} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// 1) СЮДА вставь свой firebaseConfig из консоли Firebase
+const firebaseConfig = {
+  apiKey: "ВСТАВЬ_СЮДА",
+  authDomain: "ВСТАВЬ_СЮДА",
+  projectId: "ВСТАВЬ_СЮДА",
+  appId: "ВСТАВЬ_СЮДА"
+};
+
+// 2) Номинации. Это заглушки, замени на свои мемы.
+// id должен быть уникальным и не меняться после начала голосования.
+const NOMINATIONS = [
+  {id:"scream", title:"Лучший крик года", opts:["Крик при потере сохранения","Крик при виде паука","Крик «я не кричала»"]},
+  {id:"fail",   title:"Самый уверенный провал", opts:["«Я всё проходила на тренировке»","«Это была тактика»","«Лаги»"]},
+  {id:"cat",    title:"Лучший кот на фоне",     opts:["Кот в кадре","Кот не в кадре, но слышно","Кот, который всё решил"]}
+];
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const $ = id => document.getElementById(id);
+
+let user = null, mine = {}, counts = {};
+
+$("login").onclick = async () => {
+  $("err").hidden = true;
+  try { await signInWithPopup(auth, new GoogleAuthProvider()); }
+  catch (e) { $("err").textContent = "Не удалось войти: " + e.code; $("err").hidden = false; }
+};
+$("logout").onclick = () => signOut(auth);
+
+let unsub = null;
+onAuthStateChanged(auth, u => {
+  user = u;
+  $("gate").hidden = !!u;
+  $("app").hidden = !u;
+  if (unsub) { unsub(); unsub = null; }
+  if (!u) return;
+  $("who").textContent = u.displayName || "Зритель";
+  // Слушаем все голоса в реальном времени и считаем
+  unsub = onSnapshot(collection(db, "votes"), snap => {
+    counts = {}; mine = {};
+    snap.forEach(d => {
+      const c = d.data().c || {};
+      for (const nom in c) {
+        counts[nom] = counts[nom] || {};
+        counts[nom][c[nom]] = (counts[nom][c[nom]] || 0) + 1;
+      }
+      if (d.id === user.uid) mine = c;
+    });
+    render();
+  });
+});
+
+function render() {
+  const box = $("noms");
+  box.innerHTML = "";
+  for (const n of NOMINATIONS) {
+    const total = Object.values(counts[n.id] || {}).reduce((a, b) => a + b, 0);
+    const sec = document.createElement("div");
+    sec.className = "nom";
+    sec.innerHTML = `<h2></h2>`;
+    sec.firstChild.textContent = n.title;
+    n.opts.forEach((text, i) => {
+      const num = (counts[n.id] || {})[i] || 0;
+      const pct = total ? Math.round(num / total * 100) : 0;
+      const b = document.createElement("button");
+      b.className = "opt" + (mine[n.id] === i ? " mine" : "");
+      b.innerHTML = `<span class="fill" style="width:${pct}%"></span><span class="n">${num}</span><span class="t"></span>`;
+      b.querySelector(".t").textContent = text;
+      b.onclick = () => vote(n.id, i);
+      sec.appendChild(b);
+    });
+    box.appendChild(sec);
+  }
+}
+
+async function vote(nomId, i) {
+  // Один документ на пользователя: votes/{uid}. Второй голос просто перезаписывает первый.
+  const next = {...mine, [nomId]: i};
+  try { await setDoc(doc(db, "votes", user.uid), {c: next}); }
+  catch (e) { alert("Голос не сохранился: " + e.code); }
+}
+</script>
+</body>
+</html>
