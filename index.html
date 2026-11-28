@@ -32,6 +32,12 @@ button{font:inherit;cursor:pointer}
 .opt .n{float:right;font-weight:800}
 .opt.mine{border-color:var(--orange);border-style:solid;box-shadow:0 0 0 2px var(--orange)}
 .opt:hover{border-color:var(--white)}
+.row{margin:0 0 8px}
+.row .opt{margin:0}
+.watch{background:none;color:var(--orange);border:0;padding:4px 2px 0;font-weight:700;font-size:14px}
+.watch:hover{color:var(--white)}
+.vid iframe{width:100%;aspect-ratio:16/9;border:3px solid var(--orange);border-radius:10px;margin-top:6px;background:#000}
+.vid a{color:var(--muted);font-size:13px}
 .hint{color:var(--muted);font-size:13px;margin:6px 0 0}
 .err{color:#ffb199;text-align:center}
 [hidden]{display:none!important}
@@ -77,9 +83,14 @@ const firebaseConfig = {
 // 2) Номинации. Это заглушки, замени на свои мемы.
 // id должен быть уникальным и не меняться после начала голосования.
 const NOMINATIONS = [
-  {id:"scream", title:"Лучший крик года", opts:["Крик при потере сохранения","Крик при виде паука","Крик «я не кричала»"]},
-  {id:"fail",   title:"Самый уверенный провал", opts:["«Я всё проходила на тренировке»","«Это была тактика»","«Лаги»"]},
-  {id:"cat",    title:"Лучший кот на фоне",     opts:["Кот в кадре","Кот не в кадре, но слышно","Кот, который всё решил"]}
+  {id:"TopVTuber", title:"Витубер года", opts:["1505keru"]},
+  {id:"TopBun",   title:"Лучшая булочка", opts:["Булочка с корицей", "Слойка с киви", "Булочка с клубникой", "Булочка с маком", "Булочка-сердечко", "Синнабоном с корицей"]},
+  {id:"TopTsundere",    title:"Лучшая цундере года",     opts:["Брингер","Манон(не цундере)","Никита", "Керу"]},
+  {id: "kawai", title: "Кто молодец?", opts:["1505kawai","кавай_9", "pomenay_nickname_kawai_9"]},
+  {id:"TopModer", title:"Лучший модер", opts:["Голубь", "Никита", "Чючю", "Чучу", "Чьучьу", "кто-то там еще"]},
+  {id:"TopMolodets", title:"Кто тоже молодец?", opts:["1505keru", "керу"]},
+  {id:"TopArtist", title:"Лучший художник года", opts:["", "1505keru", "virdi_chan", "yuy0ko", "a2mechka", "akane_iwawwa"]},
+  {id:"TopCover", title:"Лучший кавер керу года", opts:[{t:"Gawr Gura - Ash Again", yt:"https://youtu.be/XFcIgbMhYYk?si=CH11wBokuLPk9Dlv"}, {t:"MARETU - Aishite ita no ni", yt: "https://youtu.be/qrjfiBKiLtE?si=YjFX8ftcamKiEYpr"}, {t:"AKUGETSU & BL8M - Blink Gone", yt: "https://youtu.be/8pqgFNQxR9M?si=m3hTDBamKu_QYR0u"}, {t: "biz & ZERA - Loveit?", yt: "https://youtu.be/I7v-9FEL5lk?si=7R-HOujXlLADlqP_"}, {t: "Parfaitty - OTOMEROID", yt: "https://youtu.be/M5pd9DUrgu0?si=d3EvcBBj_RTY5bBg"}, {t: "NAKISO - Bake no Hana", yt: "https://youtu.be/C-4_T6qiZl0?si=T-ibsJfnCT_VuRNY"}, {t: "Mao Sasagawa - Carnivorous Plant", yt: "https://youtu.be/H3uljJQfEEE?si=4Oe8IEIyjv_hlVkY"}, {t: "Azari - Blood", yt: "https://youtu.be/zdPfycXI3bw?si=EkvOZSvo9o-ZCQJ8"}, {t: "Kanaria - Cartoon Girl", yt: "https://youtu.be/16LNiTCMLr0?si=xfqHr_47adwb4sd7"}, {t: "imase - NIGHT DANCER", yt: "https://youtu.be/CPyfytNFMGY?si=cMTFBlOHeujwg-NX"}, {t: "NAKISO - Omajinai", yt: "https://youtu.be/c098w1s84kU?si=pFl0Wympj4ievi-S"}, {t: "syudou - Bakushou", yt: "https://youtu.be/gLuODnnO0og?si=AHlH1eutuF4wuDeZ"}]}
 ];
 
 const app = initializeApp(firebaseConfig);
@@ -102,6 +113,7 @@ onAuthStateChanged(auth, u => {
   $("gate").hidden = !!u;
   $("app").hidden = !u;
   if (unsub) { unsub(); unsub = null; }
+  built = false; $("noms").innerHTML = "";
   if (!u) return;
   $("who").textContent = u.displayName || "Зритель";
   // Слушаем все голоса в реальном времени и считаем
@@ -119,26 +131,76 @@ onAuthStateChanged(auth, u => {
   });
 });
 
-function render() {
+let built = false;
+
+// Достаёт 11-символьный id видео из любой ссылки на ютуб
+function ytId(s) {
+  s = String(s || "");
+  const m = s.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/) || s.match(/^([\w-]{11})$/);
+  return m ? m[1] : null;
+}
+
+// Строим список один раз, чтобы открытое видео не перезагружалось, когда кто-то голосует
+function build() {
   const box = $("noms");
   box.innerHTML = "";
   for (const n of NOMINATIONS) {
-    const total = Object.values(counts[n.id] || {}).reduce((a, b) => a + b, 0);
     const sec = document.createElement("div");
     sec.className = "nom";
-    sec.innerHTML = `<h2></h2>`;
-    sec.firstChild.textContent = n.title;
-    n.opts.forEach((text, i) => {
-      const num = (counts[n.id] || {})[i] || 0;
-      const pct = total ? Math.round(num / total * 100) : 0;
+    const h = document.createElement("h2");
+    h.textContent = n.title;
+    sec.appendChild(h);
+    n.opts.forEach((o, i) => {
+      const text = typeof o === "string" ? o : o.t;
+      const id = ytId(o && o.yt);
+      const row = document.createElement("div");
+      row.className = "row";
       const b = document.createElement("button");
-      b.className = "opt" + (mine[n.id] === i ? " mine" : "");
-      b.innerHTML = `<span class="fill" style="width:${pct}%"></span><span class="n">${num}</span><span class="t"></span>`;
+      b.className = "opt";
+      b.id = `o-${n.id}-${i}`;
+      b.innerHTML = `<span class="fill"></span><span class="n">0</span><span class="t"></span>`;
       b.querySelector(".t").textContent = text;
       b.onclick = () => vote(n.id, i);
-      sec.appendChild(b);
+      row.appendChild(b);
+      if (id) {
+        const w = document.createElement("button");
+        w.className = "watch";
+        w.textContent = "▶ смотреть";
+        const v = document.createElement("div");
+        v.className = "vid";
+        v.hidden = true;
+        w.onclick = () => {
+          if (v.hidden) {
+            v.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${id}" title="Видео" loading="lazy" allowfullscreen></iframe><a href="https://youtu.be/${id}" target="_blank" rel="noopener">Не открывается? Смотреть на YouTube</a>`;
+            v.hidden = false;
+            w.textContent = "✕ закрыть видео";
+          } else {
+            v.innerHTML = "";
+            v.hidden = true;
+            w.textContent = "▶ смотреть";
+          }
+        };
+        row.appendChild(w);
+        row.appendChild(v);
+      }
+      sec.appendChild(row);
     });
     box.appendChild(sec);
+  }
+}
+
+function render() {
+  if (!built) { build(); built = true; }
+  for (const n of NOMINATIONS) {
+    const total = Object.values(counts[n.id] || {}).reduce((a, b) => a + b, 0);
+    n.opts.forEach((_, i) => {
+      const num = (counts[n.id] || {})[i] || 0;
+      const pct = total ? Math.round(num / total * 100) : 0;
+      const b = $(`o-${n.id}-${i}`);
+      b.className = "opt" + (mine[n.id] === i ? " mine" : "");
+      b.querySelector(".fill").style.width = pct + "%";
+      b.querySelector(".n").textContent = num;
+    });
   }
 }
 
